@@ -11,7 +11,7 @@ uploads, YouTube Studio will show when your viewers are online; move the anchor 
 | Day 0 (before filming) | Short (cheap one) | Finally college nunchi bayataki! | A 5-second taste of the real day, with "full day vlog coming" on screen. | Your gate clip, already filmed |
 | Day 1 | Film | — | Film the whole college day, following the script beats. | Script, hooks, shot list |
 | Day 2-3 | Edit | — | Cut the anchor to 5-10 minutes; make the thumbnail. | Thumbnail brief |
-| Day 4 | **Anchor** (long) | My Real College Day From [6:30] AM \| Telugu Vlog | One real college day, boring hours included, nothing skipped. | Script, title, thumbnail text, description, tags |
+| Day 4 | **Anchor** (long) | My Real Day at QISCET Ongole From [6:30] AM \| Telugu Vlog | One real college day, boring hours included, nothing skipped. | Script, title, thumbnail text, description, tags |
 | Day 5 | Short (from anchor) | The boring hour nobody films | The part of college every other vlog cuts out. | Beat 5 of the anchor |
 | Day 6 | Short (from anchor) | Canteen best vs worst item | Your honest verdict on your canteen in under a minute. | Beat 6 of the anchor |
 | Day 7 | Short (from anchor) | What's in my college bag | Everything you carry to college, shown item by item. | Beat 1 of the anchor |
