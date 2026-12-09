@@ -5,8 +5,12 @@ placeholder: put in your real alarm time.
 
 ## Winner (100/100 with a real time)
 
-- **Title:** My Real College Day From [6:30] AM
+- **Title:** My Real Day at QISCET Ongole From [6:30] AM | Telugu Vlog
 - **Thumbnail text:** NOBODY FILMS THIS
+
+Updated after `/yt-seo` and `/yt-viral`: "Telugu Vlog" added for search, and the college named because
+13 of 15 Telugu college-vlog outliers name theirs. The first version was "My Real College Day From
+[6:30] AM".
 
 The title gives the subject and a real detail. The thumbnail adds what the title doesn't say: you're
 showing the part other vlogs skip. Together they repeat the promise of hook A.
