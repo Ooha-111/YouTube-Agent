@@ -24,7 +24,7 @@ You can't add that in the edit, so say it on camera.
 |---|---|
 | The boring hour | Start with a sentence that makes sense without the video: "College lo evaru chupinchani part idi." Then show it. End on one line, such as what you actually do with that hour. |
 | Canteen best vs worst | Name both items in one go: "Maa canteen lo best item ___, worst item ___." Then react to each. Make the worst item your last line. |
-| What's in my bag | Start with "Naa college bag lo emi untayo chudandi." Show the items one by one. End on the one surprising or funny item, not on zipping the bag. |
+| What's in my bag (moved to week 2) | Start with "Naa college bag lo emi untayo chudandi." Show the items one by one. End on the one surprising or funny item, not on zipping the bag. |
 
 **Framing:** if you film the anchor vertically, the Shorts need no cropping. If you film it
 horizontally, keep your face and anything you hold up near the center, because a vertical crop
