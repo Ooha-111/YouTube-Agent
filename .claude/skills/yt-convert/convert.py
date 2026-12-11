@@ -5,18 +5,24 @@
     python3 convert.py clip.mov --to iphone              # pick a device / platform preset
     python3 convert.py raw/ --to youtube -o out/         # a whole folder
     python3 convert.py clip.mp4 --to shorts --fit crop   # vertical 9:16, crop instead of black bars
-    python3 convert.py clip.mp4 --to whatsapp --max-size 16   # squeeze under 16 MB
+    python3 convert.py clip.mp4 --to whatsapp --max-size 16MB # squeeze under 16 MB
+    python3 convert.py big.mov --max-size 3GB             # large files: cap the output at 3 GB
     python3 convert.py clip.mp4 --check                  # just say which presets it already plays on
     python3 convert.py --list                            # show every preset
 
 Needs ffmpeg + ffprobe on PATH. Nothing is overwritten unless you pass --overwrite.
+
+LARGE FILES (3 GB and up). ffmpeg streams the file, so memory use stays flat whatever the size.
+Before each job the free disk space is checked against the expected output size; output is written
+to a .tmp file and renamed only when complete, so a crash or Ctrl+C never leaves a half-written
+video behind; progress shows percent done and time left.
 
 HOW IT DECIDES. Every preset is a container + video codec + profile/level + a size box + an fps cap +
 an audio codec. The source is probed first. If the source already fits the preset, the streams are
 copied (no re-encode, no quality loss, seconds instead of minutes). Otherwise it re-encodes, never
 upscaling, keeping the aspect ratio, and keeping even dimensions so every hardware decoder accepts it.
 """
-import argparse, json, math, os, shutil, subprocess, sys
+import argparse, json, os, re, shutil, subprocess, sys, time
 
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".flv", ".wmv", ".mpg", ".mpeg",
              ".ts", ".mts", ".m2ts", ".3gp", ".ogv"}
@@ -179,8 +185,43 @@ def video_bitrate_for(max_mb, duration, abitrate):
     return v_k
 
 
+MUXER = {"mp4": "mp4", "m4a": "ipod", "webm": "webm", "mp3": "mp3"}
+
+
+def parse_size(text):
+    """'3GB', '3g', '500MB', '1.5 GB', '700' (MB) -> megabytes."""
+    m = re.fullmatch(r"\s*([\d.]+)\s*(gb|g|gib|mb|m|mib)?\s*", text, re.I)
+    if not m:
+        raise argparse.ArgumentTypeError(f"cannot read size '{text}' - use e.g. 3GB or 500MB")
+    n, unit = float(m.group(1)), (m.group(2) or "mb").lower()
+    return n * 1024 if unit.startswith("g") else n
+
+
+def mb_label(mb):
+    return f"{mb / 1024:g} GB" if mb >= 1024 else f"{mb:g} MB"
+
+
+def clip_duration(info, args):
+    dur = info["duration"]
+    if args.trim:
+        s, _, e = args.trim.partition("-")
+        dur = min(tsec(e), dur) if e else dur
+        dur -= tsec(s)
+    return max(dur, 0.1)
+
+
+def expected_bytes(info, args, copy):
+    """Rough output size, used only for the free-space check."""
+    share = clip_duration(info, args) / max(info["duration"], 0.1)
+    if args.max_size:
+        return args.max_size * 1024 * 1024
+    # re-encoding to a device preset is almost always smaller than the source; budget the source size
+    return info["size"] * min(share, 1.0) * (1.0 if copy else 1.1)
+
+
 def build_cmd(src, dst, p, info, args):
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-stats", "-y" if args.overwrite else "-n", "-i", src]
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
+           "-y" if args.overwrite else "-n", "-i", src]
     reasons = why_not_compatible(p, info)
     copy = not reasons and not args.force and not args.max_size and not args.trim
     if args.trim:
@@ -210,13 +251,10 @@ def build_cmd(src, dst, p, info, args):
         cmd += ["-c:v", enc]
         crf = str(args.crf if args.crf is not None else p["crf"])
         if args.max_size:
-            dur = info["duration"]
-            if args.trim:
-                s, _, e = args.trim.partition("-")
-                dur = (tsec(e) if e else dur) - tsec(s)
+            dur = clip_duration(info, args)
             vk = video_bitrate_for(args.max_size, dur, p["abitrate"])
             if vk < 150:
-                raise RuntimeError(f"{args.max_size} MB is too small for {dur:.0f}s of video "
+                raise RuntimeError(f"{mb_label(args.max_size)} is too small for {dur:.0f}s of video "
                                    f"(would be {vk} kbit/s) - trim it or raise --max-size")
             rate = ["-b:v", f"{vk}k", "-maxrate", f"{int(vk * 1.2)}k", "-bufsize", f"{vk * 2}k"]
         else:
@@ -234,7 +272,40 @@ def build_cmd(src, dst, p, info, args):
             cmd += ["-ar", "48000"]
     if p["ext"] in ("mp4", "m4a"):
         cmd += ["-movflags", "+faststart"]       # starts playing before it fully downloads
+    # long/large files: sparse audio next to heavy video can overflow the default muxing queue
+    cmd += ["-max_muxing_queue_size", "9999", "-f", MUXER[p["ext"]]]
     return cmd + [dst], copy, reasons
+
+
+def run_with_progress(cmd, total, label):
+    """Run ffmpeg, draw one progress line with % and time left. Returns (exit code, stderr text)."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    started, last_draw, tty = time.time(), 0.0, sys.stdout.isatty()
+    for line in proc.stdout:
+        key, _, val = line.strip().partition("=")
+        if key != "out_time_us" or not val.isdigit():
+            continue
+        done = int(val) / 1e6
+        now = time.time()
+        if now - last_draw < (0.5 if tty else 30):
+            continue
+        last_draw = now
+        pct = min(done / total, 1.0)
+        elapsed = now - started
+        left = elapsed / pct - elapsed if pct > 0.01 else None
+        msg = (f"    {label} {pct * 100:5.1f}%  {clock(done)} / {clock(total)}"
+               f"  {'~' + clock(left) + ' left' if left is not None else ''}")
+        print(("\r" + msg.ljust(70)) if tty else msg, end="" if tty else "\n", flush=True)
+    err = proc.stderr.read()
+    code = proc.wait()
+    if tty:
+        print("\r" + " " * 72 + "\r", end="", flush=True)
+    return code, err
+
+
+def clock(sec):
+    sec = int(sec or 0)
+    return f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
 
 
 def tsec(t):
@@ -285,7 +356,9 @@ def main():
     ap.add_argument("-o", "--out", help="output folder (default: next to each input)")
     ap.add_argument("--fit", choices=["pad", "crop", "blur"], default="pad",
                     help="for fixed-frame presets (shorts, instagram): black bars, crop, or blurred fill")
-    ap.add_argument("--max-size", type=float, metavar="MB", help="target a maximum file size in MB")
+    ap.add_argument("--max-size", type=parse_size, metavar="SIZE",
+                    help="cap the output size, e.g. 16MB, 700MB, 3GB (plain number = MB)")
+    ap.add_argument("--ignore-space", action="store_true", help="skip the free-disk-space check")
     ap.add_argument("--trim", metavar="START-END", help="keep only this part, e.g. 0:05-1:30 or 12-")
     ap.add_argument("--crf", type=int, help="override quality (lower = better/bigger)")
     ap.add_argument("--speed", default="medium",
@@ -358,15 +431,39 @@ def main():
             if args.dry_run:
                 print("    " + " ".join(f"'{c}'" if (" " in c or ";" in c or "(" in c) else c for c in cmd))
                 continue
-            r = subprocess.run(cmd)
-            if r.returncode != 0 or not os.path.exists(dst):
-                print(f"  [{k}] ✗ ffmpeg failed (exit {r.returncode})")
+            need = expected_bytes(info, args, copy) + 100 * 1024 * 1024
+            free = shutil.disk_usage(folder).free
+            if free < need and not args.ignore_space:
+                print(f"  [{k}] ✗ not enough disk space in {folder}: {human(free)} free, "
+                      f"about {human(need)} needed - free some space, use -o on another drive, "
+                      f"or --ignore-space")
                 failed += 1
                 continue
+            tmp = dst + ".tmp"
+            cmd[-1] = tmp
+            if os.path.exists(tmp):
+                os.remove(tmp)                    # leftover from a killed run
+            try:
+                code, err = run_with_progress(cmd, clip_duration(info, args), f"[{k}]")
+            except KeyboardInterrupt:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                print(f"\n  [{k}] stopped - partial file removed")
+                sys.exit(130)
+            if code != 0 or not os.path.exists(tmp):
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                print(f"  [{k}] ✗ ffmpeg failed (exit {code})" + (f"\n    {err.strip()[-600:]}" if err.strip() else ""))
+                failed += 1
+                continue
+            os.replace(tmp, dst)
             out = probe(dst)
             print(f"  [{k}] ✓ {dst}\n         {describe(out)}")
             if args.max_size and out["size"] > args.max_size * 1024 * 1024:
-                print(f"  [{k}] ! {human(out['size'])} is over {args.max_size} MB - rerun with a lower --max-size")
+                print(f"  [{k}] ! {human(out['size'])} is over {mb_label(args.max_size)} - rerun with a lower --max-size")
+            if out["size"] >= 4 * 1024 ** 3:
+                print(f"  [{k}] ! over 4 GB: a USB stick formatted FAT32 cannot hold it - use exFAT/NTFS "
+                      f"or add --max-size 3.9GB")
     sys.exit(1 if failed else 0)
 
 

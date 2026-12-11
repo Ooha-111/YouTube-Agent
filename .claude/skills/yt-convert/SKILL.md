@@ -21,7 +21,8 @@ python3 convert.py clip.mov --to iphone
 python3 convert.py clip.mov --to tv,whatsapp,mp3       # several at once
 python3 convert.py raw/ --to youtube -o converted/     # a whole folder
 python3 convert.py clip.mp4 --to shorts --fit blur     # vertical 9:16 with a blurred fill, not black bars
-python3 convert.py clip.mp4 --to whatsapp --max-size 16
+python3 convert.py clip.mp4 --to whatsapp --max-size 16MB
+python3 convert.py big.mov --to youtube --max-size 3GB  # cap the output size (MB or GB)
 python3 convert.py clip.mp4 --to shorts --trim 0:42-1:35
 python3 convert.py clip.mp4 --to web --dry-run         # print the ffmpeg command only
 ```
@@ -56,9 +57,24 @@ It never upscales, keeps the aspect ratio, keeps dimensions even, follows portra
 source (except `tv`, which fits portrait clips into a landscape frame), bakes in phone rotation, caps
 frame rate, and writes MP4s with `+faststart` so they play before they finish downloading.
 
-`--max-size MB` switches from quality mode to a bitrate computed from the duration. If the size is
+`--max-size` (e.g. `16MB`, `700MB`, `3GB`; a plain number means MB) switches from quality mode to a bitrate computed from the duration. If the size is
 impossible for the length (under ~150 kbit/s of video), it refuses and says so instead of producing
 mush - trim it first.
+
+## Large files (3 GB and up)
+
+Single videos of 3 GB and more are supported and were tested with a 3.2 GB, 4-minute 1080p file.
+- ffmpeg reads the file as a stream, so memory stays flat (about 600 MB peak for a 1080p H.264
+  encode, the same for a 30 MB clip as for a 3 GB one).
+- Free disk space is checked before each job; if the output will not fit it stops and says how much
+  is needed. Use `-o` to write to another drive, or `--ignore-space` to skip the check.
+- Output goes to `name.preset.ext.tmp` and is renamed only when complete. Ctrl+C or a crash never
+  leaves a broken half-file that looks finished.
+- Progress prints percent done and time left. Expect re-encoding to take roughly as long as the video
+  plays, or longer, for 1080p on a laptop; `--speed veryfast` is about 2-3x faster for a slightly bigger
+  file. When the file already fits the device, it is copied instead, which takes seconds to a few minutes.
+- Outputs of 4 GB or more get a warning: a FAT32 USB stick (common for TVs) cannot hold them. Add
+  `--max-size 3.9GB` or format the stick exFAT.
 
 ## What it will not do
 
